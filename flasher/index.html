@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Swell Installer</title>
+<!--
+  Puts the E16 Launcher and Swell on an E16 from the browser (Chrome or Edge).
+
+  Step 1 sends launcher.bin to the E16 bootloader over Web MIDI SysEx, the
+  same protocol as E16-SDK/tools/e16_upload.py.
+  Step 2 writes swell.e16app into the apps folder of the E16's drive (Disk
+  mode) with the File System Access API.
+
+  On the release site (GitHub Pages) the files sit next to this page in fw/.
+  Opened any other way, it asks for the downloaded files instead.
+
+  The script block with id "e16-upload" has no DOM use: the Node test
+  (test/flasher_test.mjs) extracts it and checks it against e16_upload.py.
+-->
+<style>
+:root {
+  --page: #0c0d0f; --panel: #141518; --panel2: #1a1c20; --edge: #2a2d33; --edge2: #3a3e46;
+  --ink: #e4e6ea; --muted: #8b9099; --faint: #5b6068; --a: #2ec7b4;
+  --ok: #4cd07d; --warn: #f0b44c; --bad: #ff6b6b;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --page: #eceae6; --panel: #f8f7f4; --panel2: #ffffff; --edge: #d6d3cc; --edge2: #bdb9b0;
+    --ink: #1d1f23; --muted: #5e636b; --faint: #8f949b; --a: #0d9488;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--page); color: var(--ink); }
+body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+main { max-width: 640px; margin: 0 auto; padding: 32px 20px 60px; }
+h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: .02em; }
+.sub { color: var(--muted); margin: 0 0 24px; }
+section { background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; }
+h2 { font-size: 15px; margin: 0 0 8px; display: flex; align-items: center; gap: 10px; }
+h2 b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--panel2); border: 1px solid var(--edge2); font-size: 12px; }
+section.done h2 b { background: var(--ok); border-color: var(--ok); color: #04110f; }
+ol { margin: 0 0 12px; padding-left: 20px; }
+li { margin: 3px 0; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.btn { appearance: none; font: inherit; color: inherit; background: var(--panel2); border: 1px solid var(--edge2); border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+.btn:hover { border-color: var(--muted); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.primary { background: var(--a); color: #04110f; border-color: var(--a); font-weight: 600; }
+.status { color: var(--muted); font-size: 13px; }
+.status.ok { color: var(--ok); }
+.status.bad { color: var(--bad); }
+progress { width: 100%; height: 8px; margin-top: 10px; accent-color: var(--a); }
+.file { font-size: 12px; color: var(--faint); margin-top: 8px; }
+.file label { color: var(--muted); cursor: pointer; text-decoration: underline; }
+.file input { display: none; }
+.note { color: var(--muted); font-size: 13px; }
+a { color: var(--a); }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+#nosupport { border-color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Swell Installer</h1>
+  <p class="sub">Puts the E16 Launcher and Swell on your E16. Use Chrome or Edge on a computer, with the E16 on USB.</p>
+
+  <section id="nosupport" hidden>
+    <h2>This browser can't do it</h2>
+    <p class="note" id="nosupportText"></p>
+  </section>
+
+  <section id="s1">
+    <h2><b>1</b> Put the launcher on the E16</h2>
+    <p class="note">You only need to do this once, and again when a new launcher comes out.</p>
+    <ol>
+      <li>Turn the E16 off.</li>
+      <li>Hold encoders 15 and 16, and press Shift to turn it on.</li>
+      <li>Click <em>Flash the launcher</em>. If the browser asks, allow MIDI.</li>
+    </ol>
+    <div class="row">
+      <button class="btn primary" id="flash">Flash the launcher</button>
+      <span class="status" id="flashStatus"></span>
+    </div>
+    <progress id="flashBar" max="1" value="0" hidden></progress>
+    <div class="file" id="launcherFile">launcher.bin: <span id="launcherName">from this release</span> ·
+      <label>use another file<input type="file" id="launcherPick" accept=".bin"></label></div>
+  </section>
+
+  <section id="s2">
+    <h2><b>2</b> Install Swell</h2>
+    <ol>
+      <li>On the E16, pick <em>Disk mode</em> from the launcher menu. A drive appears on your computer.</li>
+      <li>Click <em>Install Swell</em>, find the mounted E16 drive and choose the <code>apps</code> folder.</li>
+      <li>Eject the drive, then start <strong>swell</strong> from the E16's menu.</li>
+    </ol>
+    <div class="row">
+      <button class="btn primary" id="install">Install Swell</button>
+      <span class="status" id="installStatus"></span>
+    </div>
+    <div class="file">swell.e16app: <span id="appName">from this release</span> ·
+      <label>use another file<input type="file" id="appPick" accept=".e16app"></label>
+      <span id="appDownload"> · <a href="fw/swell.e16app" download>download it</a> to copy it yourself</span></div>
+  </section>
+
+  <section id="s3">
+    <h2><b>3</b> Set it up</h2>
+    <p class="note">Out of the box every bank sends CC 20–35 (layer A) and CC 40–55 (layer B) on channel 1 to TRS 1 and USB. To change it, open the <a href="editor/" id="editorLink">editor</a> with Swell running.</p>
+  </section>
+
+  <p class="note">Swell on <a href="https://github.com/charlesvestal/e16-swell">GitHub</a> · <span id="version"></span></p>
+</main>
+
+<script id="e16-upload">
+// The E16 bootloader's SysEx protocol (E16-SDK/tools/e16_upload.py).
+const E16Upload = (() => {
+  const HEADER = [0xF0, 0x00, 0x21, 0x5B, 0x02, 0x01];
+  const END = 0xF7;
+  const PAGE_SIZE = 2048;
+  const APP_BASE = 0x08004000;
+  const APP_MAX_SIZE = 512 * 1024 - 16 * 1024;
+  const RAM_START = 0x20000000, RAM_END = 0x20020000;
+  const msg = (cmd) => Uint8Array.from([...HEADER, 0x00, cmd, END]);
+  const RESTART = msg(0x55), EXIT = msg(0x52), ACK = msg(0x53), NACK = msg(0x54);
+
+  // Throws if the image isn't E16 firmware linked for the bootloader.
+  function checkFirmware(image) {
+    if (image.length < 8) throw new Error("the file is too small to be firmware");
+    if (image.length > APP_MAX_SIZE) throw new Error(`the firmware is ${image.length} bytes, the limit is ${APP_MAX_SIZE}`);
+    const v = new DataView(image.buffer, image.byteOffset, image.byteLength);
+    const stack = v.getUint32(0, true), reset = v.getUint32(4, true);
+    if (!(stack > RAM_START && stack <= RAM_END)) throw new Error("this isn't E16 firmware (the stack pointer isn't in RAM)");
+    const addr = (reset & ~1) >>> 0;
+    if (!(reset & 1) || addr < APP_BASE || addr >= APP_BASE + APP_MAX_SIZE) throw new Error("this isn't E16 launcher firmware (the reset handler is outside the app area)");
+  }
+
+  // One message per 2 KB page (zero-padded, nibble-encoded, with a checksum), then the reset message.
+  function buildMessages(image) {
+    checkFirmware(image);
+    const out = [];
+    for (let off = 0; off < image.length; off += PAGE_SIZE) {
+      const page = new Uint8Array(PAGE_SIZE);
+      page.set(image.subarray(off, off + PAGE_SIZE));
+      let sum = 0;
+      for (const b of page) sum = (sum + b) & 0xFF;
+      const m = new Uint8Array(HEADER.length + 2 + (PAGE_SIZE + 1) * 2 + 1);
+      m.set(HEADER); m[6] = 0x00; m[7] = 0x7E;
+      let i = 8;
+      for (const b of page) { m[i++] = b >> 4; m[i++] = b & 0x0F; }
+      m[i++] = sum >> 4; m[i++] = sum & 0x0F;
+      m[i] = END;
+      out.push(m);
+    }
+    out.push(Uint8Array.from([...HEADER, 0x00, 0x7F, END]));
+    return out;
+  }
+
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+  return { buildMessages, checkFirmware, RESTART, EXIT, ACK, NACK, same, PAGE_SIZE };
+})();
+if (typeof module !== "undefined") module.exports = E16Upload;
+</script>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const BOOTLOADER_PORT = "e16 fw update";
+  const SETTLE_MS = 200, ACK_TIMEOUT_MS = 4000;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let launcherFile = null, appFile = null;
+
+  function status(id, text, kind) {
+    const el = $(id);
+    el.textContent = text;
+    el.className = "status" + (kind ? " " + kind : "");
+  }
+
+  // The firmware: a picked file, or fw/<name> next to this page.
+  async function load(name, picked) {
+    if (picked) return { name: picked.name, bytes: new Uint8Array(await picked.arrayBuffer()) };
+    let res;
+    try { res = await fetch("fw/" + name, { cache: "no-cache" }); } catch { res = null; }
+    if (!res || !res.ok) throw new Error(`couldn't load ${name} from this page. Download it from the release and choose it with "use another file"`);
+    return { name, bytes: new Uint8Array(await res.arrayBuffer()) };
+  }
+
+  // What this release holds, when there is one.
+  async function release() {
+    try {
+      const res = await fetch("fw/version.txt", { cache: "no-cache" });
+      if (res.ok) { $("version").textContent = "release " + (await res.text()).trim(); return; }
+    } catch {}
+    $("launcherName").textContent = $("appName").textContent = "choose the downloaded file";
+    $("appDownload").hidden = true;
+    $("editorLink").href = "https://github.com/charlesvestal/e16-swell/blob/main/editor/index.html";
+  }
+
+  $("launcherPick").onchange = (e) => { launcherFile = e.target.files[0] || null; if (launcherFile) $("launcherName").textContent = launcherFile.name; };
+  $("appPick").onchange = (e) => { appFile = e.target.files[0] || null; if (appFile) $("appName").textContent = appFile.name; };
+
+  // Step 1: the launcher, over SysEx.
+  $("flash").onclick = async () => {
+    const btn = $("flash"), bar = $("flashBar");
+    btn.disabled = true;
+    let input, output;
+    try {
+      status("flashStatus", "Loading the launcher…");
+      const fw = await load("launcher.bin", launcherFile);
+      const messages = E16Upload.buildMessages(fw.bytes);
+      const pages = messages.slice(0, -1), final = messages[messages.length - 1];
+
+      status("flashStatus", "Asking for MIDI access…");
+      let access;
+      try { access = await navigator.requestMIDIAccess({ sysex: true }); }
+      catch { throw new Error("MIDI access was blocked. Allow it for this page (the icon at the left of the address bar) and try again"); }
+      const find = (ports) => [...ports.values()].find((p) => p.name.toLowerCase().includes(BOOTLOADER_PORT));
+      output = find(access.outputs); input = find(access.inputs);
+      if (!output || !input) throw new Error('the E16 isn\'t in update mode. Turn it off, hold encoders 15 and 16, press Shift, and try again');
+      await input.open(); await output.open();
+
+      // Replies from the bootloader, in order.
+      const replies = [];
+      let wake = null;
+      input.onmidimessage = (e) => { replies.push(e.data); if (wake) wake(); };
+      const waitForAck = async (n) => {
+        const deadline = performance.now() + ACK_TIMEOUT_MS;
+        for (;;) {
+          while (replies.length) {
+            const r = replies.shift();
+            if (E16Upload.same(r, E16Upload.ACK)) return;
+            if (E16Upload.same(r, E16Upload.NACK)) throw new Error(`the E16 refused page ${n}`);
+          }
+          const left = deadline - performance.now();
+          if (left <= 0) throw new Error(`no answer from the E16 to page ${n}`);
+          await new Promise((r) => { wake = r; setTimeout(r, left); });
+          wake = null;
+        }
+      };
+
+      bar.hidden = false; bar.max = pages.length; bar.value = 0;
+      await sleep(SETTLE_MS);
+      output.send(E16Upload.RESTART);   // restart the page counter, in case an earlier upload stopped part-way
+      await sleep(SETTLE_MS);
+      replies.length = 0;
+      try {
+        for (let n = 1; n <= pages.length; n++) {
+          output.send(pages[n - 1]);
+          await waitForAck(n);
+          bar.value = n;
+          status("flashStatus", `Flashing: page ${n} of ${pages.length}`);
+        }
+        output.send(final);
+        output.send(E16Upload.EXIT);
+      } catch (e) {
+        output.send(E16Upload.EXIT);
+        throw new Error(`${e.message}. Put the E16 back in update mode and try again`);
+      }
+      status("flashStatus", "Done. The E16 restarts with the launcher.", "ok");
+      $("s1").classList.add("done");
+    } catch (e) {
+      status("flashStatus", "Didn't work: " + e.message + ".", "bad");
+    } finally {
+      if (input) { input.onmidimessage = null; input.close(); }
+      if (output) output.close();
+      btn.disabled = false;
+    }
+  };
+
+  // Step 2: Swell, written into the drive's apps folder.
+  $("install").onclick = async () => {
+    const btn = $("install");
+    btn.disabled = true;
+    try {
+      const app = await load("swell.e16app", appFile);
+      let dir;
+      try { dir = await window.showDirectoryPicker({ id: "e16-apps", mode: "readwrite" }); }
+      catch (e) { if (e.name === "AbortError") { status("installStatus", ""); return; } throw e; }
+      // Picking the drive itself instead of its apps folder works too, where the browser allows it.
+      if (dir.name.toLowerCase() !== "apps") {
+        try { dir = await dir.getDirectoryHandle("apps"); }
+        catch { throw new Error(`"${dir.name}" isn't the apps folder. Open the E16's drive and choose the folder called apps`); }
+      }
+      status("installStatus", "Copying…");
+      const file = await dir.getFileHandle("swell.e16app", { create: true });
+      const w = await file.createWritable();
+      await w.write(app.bytes);
+      await w.close();
+      status("installStatus", "Done. Eject the drive, then start swell on the E16.", "ok");
+      $("s2").classList.add("done");
+    } catch (e) {
+      status("installStatus", "Didn't work: " + e.message + ".", "bad");
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  const missing = [];
+  if (!window.isSecureContext) missing.push("This page needs to be opened over https or from a file.");
+  else {
+    if (!navigator.requestMIDIAccess) missing.push("It has no Web MIDI, so it can't flash the launcher.");
+    if (!window.showDirectoryPicker) missing.push("It can't write to folders, so it can't install Swell.");
+  }
+  if (missing.length) {
+    $("nosupport").hidden = false;
+    $("nosupportText").textContent = missing.join(" ") + " Use Chrome or Edge on a computer, or follow the steps in the README.";
+    if (!navigator.requestMIDIAccess || !window.isSecureContext) $("flash").disabled = true;
+    if (!window.showDirectoryPicker || !window.isSecureContext) $("install").disabled = true;
+  }
+  release();
+})();
+</script>
+</body>
+</html>

@@ -46,49 +46,38 @@ firmware. A web editor sets up the mapping and shows everything live.
 
 Swell runs on the E16 Launcher firmware at
 [`71f2c88`](https://github.com/charlesvestal/e16-sdk-examples/commit/71f2c88) or later, which has the leave prompt.
-There are no prebuilt downloads yet, so you build both the launcher and Swell yourself.
-It works the same way on Windows, macOS and Linux.
 
-1. **Install the tools:**
-   - [Git](https://git-scm.com/downloads)
-   - [CMake](https://cmake.org/download/)
-   - [Ninja](https://github.com/ninja-build/ninja/releases)
-   - [Python 3](https://www.python.org/downloads/) (on Windows, tick *Add Python to PATH* in the installer)
-   - the [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads), the `arm-none-eabi` version for your computer (on Windows, let the installer add it to PATH)
+**The easy way:** open the [Swell Installer](https://charlesvestal.github.io/e16-swell/)
+in Chrome or Edge, with the E16 on USB. It puts the launcher and Swell on the
+E16 for you, with no tools to install.
 
-   Then install the MIDI library the uploader uses: `pip install python-rtmidi`.
+**By hand**, the same way on Windows, macOS and Linux:
 
-2. **Build:** in a terminal (Command Prompt or PowerShell on Windows), run:
+1. **Download** from the [latest release](https://github.com/charlesvestal/e16-swell/releases/latest):
+   - `swell.e16app`: the app
+   - `launcher.bin`: the launcher firmware it runs on
+   - `e16_upload.py`: the tool that puts the launcher on the E16
+   - `swell-editor.html`: the editor
 
-   ```sh
-   git clone --recursive https://github.com/charlesvestal/e16-swell.git
-   cd e16-swell
-   cmake -S . -B build -G Ninja
-   cmake --build build                  # build/swell.e16app
-
-   cd external/e16-sdk-examples
-   cmake -S . -B build -G Ninja -DE16_DEV_CONSOLE=OFF
-   cmake --build build                  # build/launcher.bin
-   ```
-
-   On macOS and Linux, `make` in `e16-swell` does the first build too.
-
-3. **Put the launcher on the E16** (once): with the E16 off, hold encoders 15
-   and 16 and press Shift to turn it on. It shows up as "E16 FW Update".
-   Then, still in `external/e16-sdk-examples`, run:
+   Or build them yourself: see [Building](#building).
+2. **Put the launcher on the E16** (once). You need
+   [Python 3](https://www.python.org/downloads/) (on Windows, tick *Add Python to PATH* in the installer)
+   and its MIDI library: `pip install python-rtmidi`.
+   With the E16 off, hold encoders 15 and 16 and press Shift to turn it on.
+   It shows up as "E16 FW Update". Then, in the folder with the downloads, run:
 
    ```sh
-   python external/E16-SDK/tools/e16_upload.py upload build/launcher.bin
+   python e16_upload.py upload launcher.bin
    ```
 
    (On macOS and Linux it's `python3`.)
-4. **Install Swell:** on the E16, pick *Disk mode* from the launcher menu, copy
-   `build/swell.e16app` (in `e16-swell`) to `/apps/` on the drive that appears, and eject.
-5. **Play:** start **swell** from the menu.
+3. **Install Swell:** on the E16, pick *Disk mode* from the launcher menu, copy
+   `swell.e16app` to `/apps/` on the drive that appears, and eject.
+4. **Play:** start **swell** from the menu.
 
 Out of the box every bank sends CC 20–35 (layer A) and CC 40–55 (layer B) on
 channel 1 to TRS 1 and USB, and the toggles send CC 80–95. Open
-[`editor/index.html`](editor/index.html) in Chrome or Edge to change any of it.
+`swell-editor.html` (or [`editor/index.html`](editor/index.html)) in Chrome or Edge to change any of it.
 
 ## The controls
 
@@ -117,6 +106,35 @@ channel 1 to TRS 1 and USB, and the toggles send CC 80–95. Open
 The [manual](docs/manual.md) covers everything: the screen, the rings, the
 editor, saving, and the limits.
 
+## Building
+
+1. **Install the tools:**
+   - [Git](https://git-scm.com/downloads)
+   - [CMake](https://cmake.org/download/)
+   - [Ninja](https://github.com/ninja-build/ninja/releases)
+   - [Python 3](https://www.python.org/downloads/)
+   - the [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads), the `arm-none-eabi` version for your computer (on Windows, let the installer add it to PATH)
+2. **Build:** in a terminal (Command Prompt or PowerShell on Windows), run:
+
+   ```sh
+   git clone --recursive https://github.com/charlesvestal/e16-swell.git
+   cd e16-swell
+   cmake -S . -B build -G Ninja
+   cmake --build build                  # build/swell.e16app
+
+   cd external/e16-sdk-examples
+   cmake -S . -B build -G Ninja -DE16_DEV_CONSOLE=OFF
+   cmake --build build                  # build/launcher.bin
+   ```
+
+   On macOS and Linux, `make` in `e16-swell` does the first build too.
+   The uploader is `external/e16-sdk-examples/external/E16-SDK/tools/e16_upload.py`.
+
+To make a release, push a tag like `v1.0.0`. The
+[release workflow](.github/workflows/release.yml) builds both, attaches the files, and puts the installer, the editor and the files on GitHub Pages.
+Its test checks the installer's SysEx against `e16_upload.py`:
+`node test/flasher_test.mjs path/to/launcher.bin`.
+
 ## Repository
 
 | | |
@@ -124,6 +142,7 @@ editor, saving, and the limits.
 | `src/core/` | the engine: portable C, no hardware, no allocation. The headers are the spec, including the bank file format (`store.h`) and the editor protocol (`proto.h`) |
 | `src/app.c`, `src/ui.c` | the E16 front end: the controls, rings, OLED and files |
 | `editor/index.html` | the web editor (single file, no dependencies) |
+| `flasher/index.html` | the web installer: flashes the launcher over SysEx and copies Swell to the E16's drive |
 | `test/` | host tests for the engine and protocol, and a check of the editor's JavaScript codec against the C one |
 | `docs/` | the [manual](docs/manual.md), the [design](docs/design.md), screenshots |
 | `external/e16-sdk-examples` | the E16 Launcher (submodule): the app SDK, toolchain file and font |

@@ -1,0 +1,91 @@
+# Builds swell.e16app and the launcher, attaches them to a GitHub release, and
+# puts the web installer (flasher/) and the editor on GitHub Pages with them.
+# Push a tag like v1.0.0 to make a release. Run it by hand (Actions tab) to
+# just build and download the files from the run.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: carlosperate/arm-none-eabi-gcc-action@v1
+        with:
+          release: "10.3-2021.10"
+
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Build Swell
+        run: |
+          cmake -S . -B build -G Ninja
+          cmake --build build
+
+      - name: Build the launcher
+        working-directory: external/e16-sdk-examples
+        run: |
+          cmake -S . -B build -G Ninja -DE16_DEV_CONSOLE=OFF
+          cmake --build build
+
+      - name: Check the installer's SysEx against e16_upload.py
+        run: node test/flasher_test.mjs external/e16-sdk-examples/build/launcher.bin
+
+      - name: Collect the files
+        run: |
+          mkdir dist
+          cp build/swell.e16app dist/
+          cp external/e16-sdk-examples/build/launcher.bin dist/
+          cp external/e16-sdk-examples/external/E16-SDK/tools/e16_upload.py dist/
+          cp editor/index.html dist/swell-editor.html
+          ls -l dist
+
+          # The Pages site: the installer, the editor, and the firmware.
+          mkdir -p site/fw site/editor
+          cp flasher/index.html site/
+          cp editor/index.html site/editor/
+          cp build/swell.e16app external/e16-sdk-examples/build/launcher.bin site/fw/
+          echo "${GITHUB_REF_NAME}" > site/fw/version.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swell
+          path: dist/*
+
+      - uses: actions/upload-pages-artifact@v3
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          path: site
+
+      - name: Make the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "Swell $GITHUB_REF_NAME" \
+            --notes "Swell for the E16, with the launcher it runs on (e16-sdk-examples $(git -C external/e16-sdk-examples rev-parse --short HEAD)).
+
+          Install it from the browser: https://charlesvestal.github.io/e16-swell/ (Chrome or Edge). Or see the README's *Get it running*."
+
+  pages:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
